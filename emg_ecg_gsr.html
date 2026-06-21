@@ -1,0 +1,644 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>生理信号处理教学平台｜ECG/EMG/GSR</title>
+    <style>
+        * {margin: 0; padding: 0; box-sizing: border-box; font-family: "Microsoft Yahei", sans-serif;}
+        body {background: #f5f7fa; color: #222; padding: 10px;}
+        .container {max-width: 1400px; margin: 0 auto;}
+        header {background: #165DFF; color: white; padding: 12px 14px; border-radius: 8px; margin-bottom: 12px;}
+        h1 {font-size: 18px; font-weight: 500; text-align: center;}
+        .main-box {display: grid; grid-template-columns: 340px 1fr; gap: 12px;}
+        @media (max-width: 768px) {
+            .main-box {grid-template-columns: 1fr;}
+        }
+        .control-panel {background: white; padding: 12px; border-radius: 8px; box-shadow: 0 2px 8px #00000010; height: fit-content;}
+        .chart-area {background: white; padding: 12px; border-radius: 8px; box-shadow: 0 2px 8px #00000010;}
+        .group-title {font-weight: bold; margin: 10px 0 6px; font-size: 14px; color: #165DFF; border-bottom: 1px solid #eee; padding-bottom: 4px;}
+        .row {margin: 8px 0;}
+        label {display: block; font-size: 13px; margin-bottom: 3px; color: #444;}
+        input[type="range"] {width: 100%; height: 24px;}
+        select, button {width: 100%; padding: 10px; border-radius: 4px; border: 1px solid #ddd; font-size: 14px;}
+        button {background: #165DFF; color: white; border: none; cursor: pointer; margin-top: 4px;}
+        button.secondary {background: #666;}
+        button.success {background: #00b42a;}
+        canvas {width: 100%; height: 140px; border: 1px solid #eee; margin: 6px 0;}
+        @media (max-width: 768px) {
+            canvas {height: 120px;}
+        }
+        .two-canvas {display: grid; grid-template-columns: 1fr 1fr; gap: 10px;}
+        @media (max-width: 768px) {
+            .two-canvas {grid-template-columns: 1fr;}
+        }
+        .wrap-block {margin-top:12px;display:none;}
+        h3 {font-size: 14px; font-weight: 500;}
+        .feature-info {margin-top: 10px; padding: 8px; background: #f0f7ff; border-radius: 6px; font-size: 13px; line-height: 1.5; white-space: pre-line;}
+        .heart-rate-box {margin-top:8px;padding:10px;background:#ffe8e8;border-radius:6px;font-weight:bold;color:#c41d1f;font-size:13px;line-height:1.5;}
+        .tip {font-size: 11px; color: #888; margin-top: 3px;}
+    </style>
+</head>
+<body>
+<div class="container">
+    <header>
+        <h1>生理电信号处理工具</h1>
+    </header>
+    <div class="main-box">
+        <div class="control-panel">
+            <div class="group-title">信号类型选择</div>
+            <div class="row">
+                <select id="signalType">
+                    <option value="ecg">心电 ECG（心率计算）</option>
+                    <option value="emg">肌电 EMG（单次肌肉收缩）</option>
+                    <option value="gsr">皮肤电阻抗 GSR</option>
+                </select>
+            </div>
+
+            <div class="group-title">数据生成参数</div>
+            <div class="row">
+                <label>信号时长(采样点)：<span id="lenVal">800</span></label>
+                <input type="range" id="dataLen" min="200" max="1500" value="800">
+            </div>
+            <div class="row">
+                <label>噪声强度：<span id="noiseVal">0.15</span></label>
+                <input type="range" id="noiseLevel" min="0" max="0.5" step="0.01" value="0.15">
+            </div>
+
+            <div class="group-title">通用预处理</div>
+            <div class="row">
+                <label>滑动平均窗口：<span id="winVal">5</span></label>
+                <input type="range" id="smoothWin" min="1" max="20" value="5">
+            </div>
+            <div class="row">
+                <label><input type="checkbox" id="removeDrift"> 去除基线漂移</label>
+            </div>
+            <div class="row">
+                <label><input type="checkbox" id="filter50hz"> 去除50Hz工频干扰</label>
+            </div>
+
+            <div class="group-title" id="emgCtrlGroup">肌电专属预处理</div>
+            <div class="row" id="rectRow">
+                <label><input type="checkbox" id="fullRect"> 全波整流</label>
+            </div>
+            <div class="row" id="envRow">
+                <label><input type="checkbox" id="calcEnvelope"> 提取肌电包络</label>
+            </div>
+
+            <div class="group-title" id="ecgCtrlGroup">心电检测参数</div>
+            <div class="row" id="threshRow">
+                <label>R波检测阈值系数：<span id="threshVal">0.45</span></label>
+                <input type="range" id="rThresh" min="0.2" max="0.8" step="0.01" value="0.45">
+            </div>
+
+            <div class="group-title">操作按钮</div>
+            <button id="genData">1. 生成原始信号</button>
+            <button id="processData" class="success">2. 执行数据处理</button>
+            <button id="resetAll" class="secondary">重置全部</button>
+            <button id="exportCsv">导出CSV教学数据</button>
+
+            <div class="group-title" id="hrTitle">实时心率结果（仅ECG）</div>
+            <div class="heart-rate-box" id="hrBox">
+                切换心电后点击生成信号查看心率
+            </div>
+
+            <div class="group-title">信号特征参数</div>
+            <div class="feature-info" id="featureBox">
+                先点击生成原始信号，再执行处理计算特征
+            </div>
+            <div class="tip" id="tipText">EMG标准预处理：工频滤除→去基线→平滑→全波整流→包络提取</div>
+        </div>
+
+        <div class="chart-area">
+            <div class="two-canvas" id="baseCanvasWrap">
+                <div>
+                    <h3>原始含噪波形</h3>
+                    <canvas id="canvasRaw"></canvas>
+                </div>
+                <div>
+                    <h3>基础滤波后波形</h3>
+                    <canvas id="canvasFilter"></canvas>
+                </div>
+            </div>
+            <div class="wrap-block" id="emgCanvasWrap">
+                <div class="two-canvas">
+                    <div>
+                        <h3>EMG全波整流波形</h3>
+                        <canvas id="canvasRect"></canvas>
+                    </div>
+                    <div>
+                        <h3>EMG肌电包络曲线</h3>
+                        <canvas id="canvasEnvelope"></canvas>
+                    </div>
+                </div>
+            </div>
+            <div class="wrap-block" id="rrCanvasWrap">
+                <h3>RR间期序列波形（横轴：心跳序号，纵轴：间期s）</h3>
+                <canvas id="canvasRR"></canvas>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+let rawData = [];
+let filterData = [];
+let rectData = [];
+let envData = [];
+let rPeakIndexList = [];
+let rrTimeList = [];
+
+const canvasRaw = document.getElementById('canvasRaw');
+const canvasFilter = document.getElementById('canvasFilter');
+const canvasRect = document.getElementById('canvasRect');
+const canvasEnvelope = document.getElementById('canvasEnvelope');
+const canvasRR = document.getElementById('canvasRR');
+const ctxRaw = canvasRaw.getContext('2d');
+const ctxFilter = canvasFilter.getContext('2d');
+const ctxRect = canvasRect.getContext('2d');
+const ctxEnv = canvasEnvelope.getContext('2d');
+const ctxRR = canvasRR.getContext('2d');
+
+const emgCanvasWrap = document.getElementById('emgCanvasWrap');
+const rrCanvasWrap = document.getElementById('rrCanvasWrap');
+const emgCtrlGroup = document.getElementById('emgCtrlGroup');
+const rectRow = document.getElementById('rectRow');
+const envRow = document.getElementById('envRow');
+const ecgCtrlGroup = document.getElementById('ecgCtrlGroup');
+const threshRow = document.getElementById('threshRow');
+const hrTitle = document.getElementById('hrTitle');
+const hrBox = document.getElementById('hrBox');
+const tipText = document.getElementById('tipText');
+
+const sampleRate = 250;
+const axisPadding = 30;
+
+function bindSlider(id, valId) {
+    const slider = document.getElementById(id);
+    const show = document.getElementById(valId);
+    slider.oninput = () => show.innerText = slider.value;
+}
+bindSlider('dataLen', 'lenVal');
+bindSlider('noiseLevel', 'noiseVal');
+bindSlider('smoothWin', 'winVal');
+bindSlider('rThresh', 'threshVal');
+
+function resizeCanvas() {
+    const setCanvas = (canvas) => {
+        canvas.width = canvas.clientWidth;
+        canvas.height = canvas.clientHeight;
+    }
+    setCanvas(canvasRaw);
+    setCanvas(canvasFilter);
+    setCanvas(canvasRect);
+    setCanvas(canvasEnvelope);
+    setCanvas(canvasRR);
+}
+window.addEventListener('resize', resizeCanvas);
+resizeCanvas();
+
+// 仅切换控件显示、清空画布，不生成数据
+function switchUIControl(type) {
+    emgCanvasWrap.style.display = "none";
+    rrCanvasWrap.style.display = "none";
+    emgCtrlGroup.style.display = "none";
+    rectRow.style.display = "none";
+    envRow.style.display = "none";
+    ecgCtrlGroup.style.display = "none";
+    threshRow.style.display = "none";
+    hrTitle.style.display = "none";
+    hrBox.style.display = "none";
+
+    // 清空所有画布
+    ctxRaw.clearRect(0,0,canvasRaw.width,canvasRaw.height);
+    ctxFilter.clearRect(0,0,canvasFilter.width,canvasFilter.height);
+    ctxRect.clearRect(0,0,canvasRect.width,canvasRect.height);
+    ctxEnv.clearRect(0,0,canvasEnvelope.width,canvasEnvelope.height);
+    ctxRR.clearRect(0,0,canvasRR.width,canvasRR.height);
+
+    // 清空数组，旧数据失效
+    rawData = [];
+    filterData = [];
+    rectData = [];
+    envData = [];
+    rPeakIndexList = [];
+    rrTimeList = [];
+    document.getElementById('featureBox').innerText = "先点击生成原始信号，再执行处理计算特征";
+
+    if(type === "ecg"){
+        rrCanvasWrap.style.display = "block";
+        ecgCtrlGroup.style.display = "block";
+        threshRow.style.display = "block";
+        hrTitle.style.display = "block";
+        hrBox.style.display = "block";
+        tipText.innerText = "心电预处理：平滑→去基线→工频滤波→R波识别计算心率";
+    }else if(type === "emg"){
+        emgCanvasWrap.style.display = "block";
+        emgCtrlGroup.style.display = "block";
+        rectRow.style.display = "block";
+        envRow.style.display = "block";
+        tipText.innerText = "EMG标准预处理流程：工频滤除→去基线→平滑→全波整流→包络提取";
+    }else{
+        tipText.innerText = "皮肤电GSR：情绪波动电导反应波形";
+    }
+}
+
+function drawAxis(ctx, w, h, xLabel, yLabel, minX, maxX, minY, maxY) {
+    ctx.strokeStyle = '#666';
+    ctx.fillStyle = '#333';
+    ctx.font = '10px sans-serif';
+    const pad = axisPadding;
+    const drawW = w - pad * 1.5;
+    const drawH = h - pad * 1.5;
+
+    ctx.beginPath();
+    ctx.moveTo(pad, h - pad);
+    ctx.lineTo(w - pad/2, h - pad);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(pad, pad);
+    ctx.lineTo(pad, h - pad);
+    ctx.stroke();
+
+    const xStep = drawW / 5;
+    const xValStep = (maxX - minX) / 5;
+    for(let i=0; i<=5; i++){
+        const x = pad + i * xStep;
+        const val = minX + i * xValStep;
+        ctx.beginPath();
+        ctx.moveTo(x, h - pad);
+        ctx.lineTo(x, h - pad + 4);
+        ctx.stroke();
+        ctx.fillText(val.toFixed(0), x - 8, h - pad + 14);
+    }
+    ctx.fillText(xLabel, w/2 - 20, h - 5);
+
+    const yStep = drawH / 4;
+    const yValStep = (maxY - minY) / 4;
+    for(let i=0; i<=4; i++){
+        const y = h - pad - i * yStep;
+        const val = minY + i * yValStep;
+        ctx.beginPath();
+        ctx.moveTo(pad, y);
+        ctx.lineTo(pad - 4, y);
+        ctx.stroke();
+        ctx.fillText(val.toFixed(3), 2, y + 3);
+    }
+    ctx.save();
+    ctx.translate(8, h/2);
+    ctx.rotate(-Math.PI/2);
+    ctx.fillText(yLabel, 0, 0);
+    ctx.restore();
+}
+
+function drawWave(ctx, data, color="#165DFF", peakPoints=[]) {
+    ctx.clearRect(0,0,ctx.canvas.width,ctx.canvas.height);
+    const w = ctx.canvas.width;
+    const h = ctx.canvas.height;
+    const len = data.length;
+    if(len === 0) return;
+    const pad = axisPadding;
+    const drawW = w - pad * 1.5;
+    const drawH = h - pad * 1.5;
+
+    const maxVal = Math.max(...data);
+    const minVal = Math.min(...data);
+    const valueRange = maxVal - minVal || 1;
+
+    drawAxis(ctx, w, h, "采样点", "信号幅值", 0, len-1, minVal, maxVal);
+
+    function getXY(idx) {
+        const x = pad + (idx / (len - 1)) * drawW;
+        const val = data[idx];
+        const y = h - pad - ((val - minVal) / valueRange) * drawH;
+        return {x, y};
+    }
+
+    ctx.beginPath();
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1.5;
+    let start = getXY(0);
+    ctx.moveTo(start.x, start.y);
+    for(let i=1; i<len; i++){
+        let p = getXY(i);
+        ctx.lineTo(p.x, p.y);
+    }
+    ctx.stroke();
+
+    ctx.fillStyle = "#f5222d";
+    for(let idx of peakPoints){
+        let p = getXY(idx);
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 4, 0, Math.PI * 2);
+        ctx.fill();
+    }
+}
+
+function drawRRWave(ctx, rrData) {
+    ctx.clearRect(0,0,ctx.canvas.width,ctx.canvas.height);
+    const w = ctx.canvas.width;
+    const h = ctx.canvas.height;
+    const len = rrData.length;
+    if(len < 2) return;
+    const pad = axisPadding;
+    const drawW = w - pad * 1.5;
+    const drawH = h - pad * 1.5;
+
+    const maxRR = Math.max(...rrData);
+    const minRR = Math.min(...rrData);
+    const range = maxRR - minRR;
+    const validRange = range < 0.01 ? 0.1 : range;
+
+    drawAxis(ctx, w, h, "心跳序号", "RR间期(s)", 0, len-1, minRR, maxRR);
+
+    function getRRPoint(i) {
+        const x = pad + (i / (len - 1)) * drawW;
+        const val = rrData[i];
+        const ratio = (maxRR - val) / validRange;
+        const y = pad + ratio * drawH;
+        return {x, y};
+    }
+
+    ctx.beginPath();
+    ctx.strokeStyle = "#722ed1";
+    ctx.lineWidth = 2;
+    let p0 = getRRPoint(0);
+    ctx.moveTo(p0.x, p0.y);
+    for(let i=1; i<len; i++){
+        let p = getRRPoint(i);
+        ctx.lineTo(p.x, p.y);
+    }
+    ctx.stroke();
+
+    ctx.fillStyle = "#722ed1";
+    for(let i=0; i<len; i++){
+        let p = getRRPoint(i);
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 3, 0, Math.PI*2);
+        ctx.fill();
+    }
+}
+
+// 仅点击生成按钮才执行
+function generateSignal() {
+    const type = document.getElementById('signalType').value;
+    const len = Number(document.getElementById('dataLen').value);
+    const noise = Number(document.getElementById('noiseLevel').value);
+    rawData = [];
+    filterData = [];
+    rectData = [];
+    envData = [];
+    rPeakIndexList = [];
+    rrTimeList = [];
+
+    resizeCanvas();
+    ctxRaw.clearRect(0,0,canvasRaw.width,canvasRaw.height);
+    ctxFilter.clearRect(0,0,canvasFilter.width,canvasFilter.height);
+    ctxRect.clearRect(0,0,canvasRect.width,canvasRect.height);
+    ctxEnv.clearRect(0,0,canvasEnvelope.width,canvasEnvelope.height);
+    ctxRR.clearRect(0,0,canvasRR.width,canvasRR.height);
+
+    if(type === 'ecg'){
+        for(let i=0; i<len; i++){
+            let val = 0;
+            const cycle = i % 120;
+            if(cycle >= 50 && cycle <= 60) val = 1.2 * Math.sin((cycle-50)/10 * Math.PI);
+            else if(cycle >= 60 && cycle <=70) val = -0.3 * Math.sin((cycle-60)/10 * Math.PI);
+            val += 0.18 * Math.sin(i/180);
+            val += noise * (Math.random()*2 -1);
+            rawData.push(val);
+        }
+    }else if(type === 'emg'){
+        const burstStart = Math.floor(len * 0.35);
+        const burstEnd = Math.floor(len * 0.65);
+        for(let i=0; i<len; i++){
+            let val = 0;
+            if(i < burstStart || i > burstEnd){
+                val = 0.08 * (Math.random() * 2 - 1);
+            }else{
+                const mid = (burstStart + burstEnd) / 2;
+                const env = Math.exp(-Math.pow((i - mid) / ((burstEnd - burstStart) / 3), 2));
+                const carrier = Math.sin(i * 0.32);
+                val = env * 0.8 * carrier;
+            }
+            val += noise * (Math.random()*2 -1);
+            rawData.push(val);
+        }
+    }else if(type === 'gsr'){
+        for(let i=0; i<len; i++){
+            let val = Math.exp(-Math.pow((i-len*0.5)/120,2)) * 0.9;
+            val += 0.08 * Math.sin(i/100);
+            val += noise * (Math.random()*2 -1);
+            rawData.push(val);
+        }
+    }
+    drawWave(ctxRaw, rawData, "#f53f3f", []);
+    document.getElementById('featureBox').innerText = "请点击【执行数据处理】计算信号特征";
+}
+
+function smoothFilter(arr, winSize) {
+    let res = [];
+    const half = Math.floor(winSize / 2);
+    for(let i=0; i<arr.length; i++){
+        let sum = 0, cnt = 0;
+        for(let j = Math.max(0, i-half); j <= Math.min(arr.length-1, i+half); j++){
+            sum += arr[j]; cnt++;
+        }
+        res.push(sum / cnt);
+    }
+    return res;
+}
+
+function fullWaveRectify(arr) {
+    return arr.map(v => Math.abs(v));
+}
+
+function getEnvelope(arr, win=12) {
+    let temp = smoothFilter(arr, win);
+    return smoothFilter(temp, win * 2);
+}
+
+function processSignal() {
+    if(rawData.length === 0){
+        alert("请先生成原始信号！");
+        return;
+    }
+    filterData = [...rawData];
+    rectData = [];
+    envData = [];
+    rPeakIndexList = [];
+    rrTimeList = [];
+    ctxRR.clearRect(0,0,canvasRR.width,canvasRR.height);
+    ctxRect.clearRect(0,0,canvasRect.width,canvasRect.height);
+    ctxEnv.clearRect(0,0,canvasEnvelope.width,canvasEnvelope.height);
+
+    resizeCanvas();
+    drawWave(ctxRaw, rawData, "#f53f3f", []);
+
+    const win = Number(document.getElementById('smoothWin').value);
+    const rmDrift = document.getElementById('removeDrift').checked;
+    const rm50hz = document.getElementById('filter50hz').checked;
+    const doRect = document.getElementById('fullRect').checked;
+    const doEnv = document.getElementById('calcEnvelope').checked;
+    const type = document.getElementById('signalType').value;
+
+    filterData = smoothFilter(filterData, win);
+    if(rmDrift){
+        const mean = filterData.reduce((acc, v) => acc + v, 0) / filterData.length;
+        filterData = filterData.map(v => v - mean);
+    }
+    if(rm50hz){
+        for(let i=3; i<filterData.length-3; i++){
+            filterData[i] = 0.7 * filterData[i] + 0.15 * (filterData[i-3] + filterData[i+3]);
+        }
+    }
+
+    if(type === "emg"){
+        let tempEMG = [...filterData];
+        if(doRect){
+            rectData = fullWaveRectify(tempEMG);
+            drawWave(ctxRect, rectData, "#ff7d00", []);
+            tempEMG = [...rectData];
+        }
+        if(doEnv){
+            envData = getEnvelope(tempEMG, 12);
+            drawWave(ctxEnv, envData, "#009944", []);
+        }
+        document.getElementById('hrBox').innerText = "当前非心电信号，心率计算无效";
+    }else if(type === "ecg"){
+        detectRPeaks();
+        calcHeartRate();
+        drawRRWave(ctxRR, rrTimeList);
+    }
+
+    drawWave(ctxFilter, filterData, "#00b42a", rPeakIndexList);
+    calcFeature(type);
+}
+
+function detectRPeaks(){
+    const threshCoef = Number(document.getElementById("rThresh").value);
+    const maxAmp = Math.max(...filterData);
+    const threshold = maxAmp * threshCoef;
+    const minRR = 30;
+    let lastPeak = -999;
+    for(let i=1; i<filterData.length-1; i++){
+        if(filterData[i] > filterData[i-1] && filterData[i] > filterData[i+1]){
+            if(filterData[i] > threshold && (i - lastPeak) > minRR){
+                rPeakIndexList.push(i);
+                lastPeak = i;
+            }
+        }
+    }
+}
+
+function calcHeartRate(){
+    rrTimeList = [];
+    if(rPeakIndexList.length < 2){
+        hrBox.innerText = "未检测到足够R波，无法计算心率";
+        return;
+    }
+    for(let i=1;i<rPeakIndexList.length;i++){
+        const deltaSample = rPeakIndexList[i] - rPeakIndexList[i-1];
+        const rrSecond = deltaSample / sampleRate;
+        rrTimeList.push(rrSecond);
+    }
+    const avgRR = rrTimeList.reduce((s,v)=>s+v,0) / rrTimeList.length;
+    const heartRate = 60 / avgRR;
+    hrBox.innerText = `检测到R波总数：${rPeakIndexList.length}
+平均RR间期：${avgRR.toFixed(3)} s
+实时心率：${heartRate.toFixed(1)} 次/分钟`;
+}
+
+function calcFeature(type) {
+    const box = document.getElementById('featureBox');
+    let text = "";
+    if(type === 'ecg'){
+        let peak = -999, peakIdx = 0;
+        filterData.forEach((v,i)=>{if(v>peak){peak=v; peakIdx=i;}});
+        const meanRaw = rawData.reduce((a,b)=>a+b,0)/rawData.length;
+        const meanFilter = filterData.reduce((a,b)=>a+b,0)/filterData.length;
+        text = `【心电ECG特征】
+R波最大幅值：${peak.toFixed(3)}
+峰值采样点位置：${peakIdx}
+原始波形基线均值：${meanRaw.toFixed(3)}
+去基线后均值：${meanFilter.toFixed(3)}
+R波阈值系数：${document.getElementById("rThresh").value}`;
+    }else if(type === 'emg'){
+        const absData = filterData.map(x=>Math.abs(x));
+        const rms = Math.sqrt(absData.reduce((s,v)=>s+v*v,0)/absData.length);
+        const maxAmp = Math.max(...absData);
+        const meanAbs = absData.reduce((s,v)=>s+v,0)/absData.length;
+        let iEMG = envData.length>0 ? envData.reduce((s,v)=>s+v,0) : 0;
+        text = `【肌电EMG｜单次肌肉收缩特征】
+RMS均方根：${rms.toFixed(3)}
+最大收缩幅值：${maxAmp.toFixed(3)}
+平均绝对幅值：${meanAbs.toFixed(3)}
+积分肌电iEMG：${iEMG.toFixed(3)}`;
+    }else if(type === 'gsr'){
+        let maxGsr = Math.max(...filterData);
+        let minGsr = Math.min(...filterData);
+        text = `【皮肤阻抗GSR特征】
+电导峰值：${maxGsr.toFixed(3)}
+信号波动幅度：${(maxGsr-minGsr).toFixed(3)}`;
+    }
+    box.innerText = text;
+}
+
+function exportCSV() {
+    if(rawData.length === 0){
+        alert("请先生成原始信号！");
+        return;
+    }
+    let csv = "采样序号,原始信号,基础滤波后,整流信号,包络信号\n";
+    const len = rawData.length;
+    for(let i=0; i<len; i++){
+        const r = rawData[i] ?? 0;
+        const f = filterData[i] ?? 0;
+        const rt = rectData[i] ?? 0;
+        const e = envData[i] ?? 0;
+        csv += `${i},${r.toFixed(4)},${f.toFixed(4)},${rt.toFixed(4)},${e.toFixed(4)}\n`;
+    }
+    const blob = new Blob([csv], {type:"text/csv"});
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = "生理信号教学数据.csv";
+    a.click();
+}
+
+// 移除下拉切换自动生成绑定，仅切换控件布局
+document.getElementById('signalType').onchange = function(){
+    switchUIControl(this.value);
+}
+document.getElementById('fullRect').onchange = function(){
+    const type = document.getElementById('signalType').value;
+    if(type === "emg" && rawData.length>0){
+        processSignal();
+    }
+}
+document.getElementById('calcEnvelope').onchange = function(){
+    const type = document.getElementById('signalType').value;
+    if(type === "emg" && rawData.length>0){
+        processSignal();
+    }
+}
+
+document.getElementById('genData').onclick = generateSignal;
+document.getElementById('processData').onclick = processSignal;
+document.getElementById('resetAll').onclick = ()=>{
+    rawData = []; filterData = []; rectData = []; envData = []; rPeakIndexList = []; rrTimeList = [];
+    ctxRaw.clearRect(0,0,canvasRaw.width,canvasRaw.height);
+    ctxFilter.clearRect(0,0,canvasFilter.width,canvasFilter.height);
+    ctxRect.clearRect(0,0,canvasRect.width,canvasRect.height);
+    ctxEnv.clearRect(0,0,canvasEnvelope.width,canvasEnvelope.height);
+    ctxRR.clearRect(0,0,canvasRR.width,canvasRR.height);
+    document.getElementById('featureBox').innerText = "先点击生成原始信号，再执行处理计算特征";
+}
+document.getElementById('exportCsv').onclick = exportCSV;
+
+window.onload = function(){
+    // 页面加载只切换空白布局，不生成波形
+    switchUIControl(document.getElementById('signalType').value);
+}
+</script>
+</body>
+</html>
